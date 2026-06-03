@@ -1,5 +1,3 @@
-const fetch = require("node-fetch");
-
 const SHOPIFY_DOMAIN = "entryleveljobs.onlinejob247.com";
 const GOOGLE_VERIFICATION = "oOB4GFrNSNdykfLPFYsy8byFMtrbAiccGJfrX7_UcOU";
 const DATE_POSTED = "2026-05-06";
@@ -7,19 +5,17 @@ const VALID_THROUGH = "2026-12-31";
 
 exports.handler = async (event) => {
   const proxyHost = event.headers.host;
-  const path = event.path;
+  const path = event.path.replace("/.netlify/functions/proxy", "") || "/";
   const queryString = event.rawQuery ? `?${event.rawQuery}` : "";
 
   let fetchURL = `https://${SHOPIFY_DOMAIN}${path}${queryString}`;
 
   try {
-    // ── Body ─────────────────────────────────────────────
     const bodyAllowed = !["GET", "HEAD"].includes(event.httpMethod);
     const body = bodyAllowed && event.body
       ? Buffer.from(event.body, event.isBase64Encoded ? "base64" : "utf8")
       : null;
 
-    // ── Forward headers ──────────────────────────────────
     const forwardHeaders = {
       ...event.headers,
       host: SHOPIFY_DOMAIN,
@@ -27,7 +23,9 @@ exports.handler = async (event) => {
       "X-Forwarded-Proto": "https",
     };
 
-    // ── Fetch with manual redirect handling ──────────────
+    delete forwardHeaders["content-length"];
+    delete forwardHeaders["connection"];
+
     let response;
     let redirectCount = 0;
 
@@ -46,20 +44,11 @@ exports.handler = async (event) => {
           location = location
             .replace(`https://${SHOPIFY_DOMAIN}`, `https://${proxyHost}`)
             .replace(`http://${SHOPIFY_DOMAIN}`, `https://${proxyHost}`);
-
-          return {
-            statusCode: response.status,
-            headers: { location },
-            body: "",
-          };
+          return { statusCode: response.status, headers: { location }, body: "" };
         }
 
         if (location.includes(proxyHost)) {
-          return {
-            statusCode: response.status,
-            headers: { location },
-            body: "",
-          };
+          return { statusCode: response.status, headers: { location }, body: "" };
         }
 
         fetchURL = location.startsWith("http")
@@ -72,12 +61,9 @@ exports.handler = async (event) => {
       break;
     }
 
-    // ── Build response headers ───────────────────────────
     const skipHeaders = new Set([
-      "content-encoding",
-      "transfer-encoding",
-      "content-length",
-      "connection",
+      "content-encoding", "transfer-encoding",
+      "content-length", "connection",
     ]);
 
     const responseHeaders = {};
@@ -92,23 +78,20 @@ exports.handler = async (event) => {
 
     const contentType = response.headers.get("content-type") || "";
 
-    // ── Helper: rewrite domain ───────────────────────────
     const rewriteText = (text) =>
       text
         .split(`https://${SHOPIFY_DOMAIN}`).join(`https://${proxyHost}`)
         .split(`http://${SHOPIFY_DOMAIN}`).join(`https://${proxyHost}`);
 
-    // ── HTML ─────────────────────────────────────────────
+    // HTML
     if (contentType.includes("text/html")) {
       let html = rewriteText(await response.text());
 
-      // Inject Google Search Console verification
       html = html.replace(
         "<head>",
         `<head>\n<meta name="google-site-verification" content="${GOOGLE_VERIFICATION}" />`
       );
 
-      // Update JobPosting schema dates
       html = html.replace(
         /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi,
         (match, json) => {
@@ -125,9 +108,7 @@ exports.handler = async (event) => {
               return obj;
             };
             return `<script type="application/ld+json">${JSON.stringify(update(schema))}</script>`;
-          } catch {
-            return match;
-          }
+          } catch { return match; }
         }
       );
 
@@ -138,7 +119,7 @@ exports.handler = async (event) => {
       };
     }
 
-    // ── CSS ───────────────────────────────────────────────
+    // CSS
     if (contentType.includes("text/css")) {
       return {
         statusCode: response.status,
@@ -147,7 +128,7 @@ exports.handler = async (event) => {
       };
     }
 
-    // ── Sitemap / XML ─────────────────────────────────────
+    // Sitemap / XML
     if (path.includes("sitemap") || contentType.includes("xml")) {
       return {
         statusCode: response.status,
@@ -156,7 +137,7 @@ exports.handler = async (event) => {
       };
     }
 
-    // ── JavaScript ────────────────────────────────────────
+    // JavaScript
     if (contentType.includes("javascript")) {
       return {
         statusCode: response.status,
@@ -165,12 +146,12 @@ exports.handler = async (event) => {
       };
     }
 
-    // ── Binary passthrough ────────────────────────────────
-    const buffer = await response.buffer();
+    // Binary passthrough
+    const arrayBuffer = await response.arrayBuffer();
     return {
       statusCode: response.status,
       headers: responseHeaders,
-      body: buffer.toString("base64"),
+      body: Buffer.from(arrayBuffer).toString("base64"),
       isBase64Encoded: true,
     };
 
