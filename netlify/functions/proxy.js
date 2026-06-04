@@ -89,7 +89,7 @@ exports.handler = async (event) => {
 
       html = html.replace(
         "<head>",
-        `<head>\n<meta name="google-site-verification" content="${GOOGLE_VERIFICATION}" />`
+        `<head>\n<meta name="google-site-verification" content="${GOOGLE_VERIFICATION}" />\n<meta name="google-site-verification" content="Zz-1J-en6fmpFIP_plP_e0T1WNscMwnnTtzt4I5xsqc" />\n<meta name="google-site-verification" content="d8uICtmUYwL3lVAHhdw8UVoubs3lEgPcWDNXoSc42HI" />`
       );
 
       html = html.replace(
